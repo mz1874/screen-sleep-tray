@@ -13,8 +13,8 @@
 | 系统 | 文件 | 用法 |
 | --- | --- | --- |
 | Windows 10 / 11 | `ScreenSleepTray.exe` | 双击运行 |
-| macOS（Apple 芯片） | `Screen-Sleep-Tray-arm64.dmg` | 打开后拖进“应用程序” |
-| macOS（Intel） | `Screen-Sleep-Tray-x86_64.dmg` | 打开后拖进“应用程序” |
+| macOS 13+（Apple 芯片） | `Screen-Sleep-Tray-arm64.dmg` | 打开后拖进“应用程序” |
+| macOS 13+（Intel） | `Screen-Sleep-Tray-x86_64.dmg` | 打开后拖进“应用程序” |
 | Ubuntu 22.04+ / Debian 12+（GNOME） | `screen-sleep-tray_amd64.deb` 或 `_arm64.deb` | 双击安装，或 `sudo apt install ./文件名.deb` |
 | 其他 Linux（GNOME） | `screen-sleep-tray-linux-amd64` 或 `-arm64` | 免安装：允许文件作为程序执行后直接运行 |
 

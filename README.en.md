@@ -13,8 +13,8 @@ Get the file for your system from [Releases](https://github.com/mz1874/screen-sl
 | System | File | How to use |
 | --- | --- | --- |
 | Windows 10 / 11 | `ScreenSleepTray.exe` | Double-click to run |
-| macOS (Apple silicon) | `Screen-Sleep-Tray-arm64.dmg` | Open it and drag the app to Applications |
-| macOS (Intel) | `Screen-Sleep-Tray-x86_64.dmg` | Open it and drag the app to Applications |
+| macOS 13+ (Apple silicon) | `Screen-Sleep-Tray-arm64.dmg` | Open it and drag the app to Applications |
+| macOS 13+ (Intel) | `Screen-Sleep-Tray-x86_64.dmg` | Open it and drag the app to Applications |
 | Ubuntu 22.04+ / Debian 12+ (GNOME) | `screen-sleep-tray_amd64.deb` or `_arm64.deb` | Double-click, or `sudo apt install ./FILE.deb` |
 | Other Linux (GNOME) | `screen-sleep-tray-linux-amd64` or `-arm64` | No install: mark it as executable and run it |
 

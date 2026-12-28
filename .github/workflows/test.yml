@@ -33,8 +33,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # Homebrew 的 Python 只能在与构建机相同或更新的 macOS 上运行，所以用官方版本
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - run: python3 -m unittest discover tests
       - run: bash mac-linux/build.sh
+      - name: Check that macOS 13 can run every bundled binary
+        run: |
+          find "build/app/Screen Sleep Tray.app" -type f -print0 | xargs -0 file | grep Mach-O | sed 's/ (for arch.*//; s/: *Mach-O.*//' | sort -u > bins
+          while read -r f; do otool -l "$f" | awk '/minos/ {print $2} /LC_VERSION_MIN_MACOSX/ {getline; getline; print $2}'; done < bins | sort -V | uniq -c | tee versions
+          test -s versions
+          awk '$2 + 0 > 13 {bad = 1} END {exit bad}' versions
       - name: Install from the dmg
         run: |
           hdiutil attach -nobrowse -mountpoint /tmp/dmg dist/*.dmg
