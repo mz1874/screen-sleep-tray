@@ -65,7 +65,8 @@ def enable_overlay():
 def corner():
     """屏幕右上角的截图，以及其中接近悬浮窗背景色的像素数。"""
     from PIL import ImageGrab
-    img = ImageGrab.grab().convert("RGB")
+    # Windows 默认不截取带透明度的窗口
+    img = ImageGrab.grab(include_layered_windows=True).convert("RGB")
     img = img.crop((max(0, img.width - 260), 0, img.width, 200))
     data = img.tobytes()
     near = sum(all(abs(a - b) <= 6 for a, b in zip(data[i:i + 3], (24, 26, 32))) for i in range(0, len(data), 3))
