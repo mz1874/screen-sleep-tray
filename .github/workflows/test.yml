@@ -1,0 +1,45 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\build.ps1
+        shell: powershell
+      - run: python tests/smoke.py mcp .\ScreenSleepTray.exe
+      - run: python tests/smoke.py tray .\ScreenSleepTray.exe
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-2022'
+        with:
+          name: ScreenSleepTray
+          path: ScreenSleepTray.exe
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install pystray pillow
+      - run: .venv/bin/python -m unittest discover tests
+      # root 下 osascript 不会弹出密码框
+      - run: sudo .venv/bin/python tests/smoke.py mcp .venv/bin/python mac-linux/screen_sleep.py
+      - run: .venv/bin/python tests/smoke.py tray .venv/bin/python mac-linux/screen_sleep.py
+  linux:
+    runs-on: ubuntu-latest
+    env:
+      XDG_CURRENT_DESKTOP: ubuntu:GNOME
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pystray python3-pil gnome-settings-daemon-common gsettings-desktop-schemas dconf-gsettings-backend libglib2.0-bin dbus xvfb
+      - run: /usr/bin/python3 -m unittest discover tests
+      - run: dbus-run-session -- /usr/bin/python3 tests/smoke.py mcp /usr/bin/python3 mac-linux/screen_sleep.py
+      - run: dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/smoke.py tray /usr/bin/python3 mac-linux/screen_sleep.py
