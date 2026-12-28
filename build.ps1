@@ -10,6 +10,6 @@ if (-not $csc) { throw '.NET Framework 4.x is not installed.' }
     "/out:$Out" "/win32icon:$src\app.ico" "/win32manifest:$src\app.manifest" `
     "/resource:$src\app.ico,app.ico" "/resource:$PSScriptRoot\mac-linux\strings.json,strings.json" `
     /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
-    "$src\Program.cs" "$src\PowerSettings.cs" "$src\McpServer.cs" "$src\Lang.cs"
+    "$src\Program.cs" "$src\PowerSettings.cs" "$src\McpServer.cs" "$src\Lang.cs" "$src\SystemUsage.cs" "$src\Overlay.cs"
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE). If the exe is running, exit it from the tray first." }
 Write-Host "Built $Out"

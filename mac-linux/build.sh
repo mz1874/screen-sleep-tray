@@ -2,7 +2,7 @@
 # 打包成用户可以直接安装的程序，输出到 dist/。需要在目标系统上运行。
 #   macOS: Screen-Sleep-Tray-<架构>.dmg
 #   Linux: screen-sleep-tray_<架构>.deb 和免安装的 screen-sleep-tray-linux-<架构>
-# Linux 需要先安装：python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 binutils
+# Linux 需要先安装：python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 binutils
 set -euo pipefail
 cd "$(dirname "$0")"
 out="$PWD/../dist"
@@ -12,7 +12,7 @@ mkdir -p "$out" "$work"
 
 # Linux 的 GTK 绑定来自系统软件包，所以虚拟环境要能看到它们
 [ "$(uname)" = Linux ] && python3 -m venv --system-site-packages "$work/venv" || python3 -m venv "$work/venv"
-"$work/venv/bin/pip" install --quiet pyinstaller pystray pillow
+"$work/venv/bin/pip" install --quiet pyinstaller pystray pillow psutil
 "$work/venv/bin/python" -m PyInstaller --noconfirm --distpath "$work/app" --workpath "$work/tmp" screen-sleep-tray.spec
 version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' screen_sleep.py)
 

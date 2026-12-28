@@ -7,6 +7,7 @@
     "tip": "息屏 {0} / 睡眠 {1}（{2}）",
     "menu_item": "{0} · {1}：{2}", "menu_item_shared": "{0}：{1}", "unsupported": "{0}（本机不支持）",
     "custom": "自定义时间…", "autostart": "开机自动启动", "copy_mcp": "复制 MCP 配置", "exit": "退出",
+    "overlay": "性能悬浮窗", "overlay_show": "在屏幕右上角显示", "cpu": "CPU", "ram": "内存", "gpu": "显卡", "opacity": "不透明度", "err_overlay": "当前桌面无法显示悬浮窗（需要 X11 或 XWayland）",
     "language": "语言 (Language)", "auto": "跟随系统",
     "hint": "单位：分钟，0 = 从不", "save": "保存", "cancel": "取消",
     "copied": "MCP 配置已复制，粘贴到客户端的配置文件即可。",
@@ -18,7 +19,7 @@
     "err_desktop": "暂不支持桌面环境 {0}，目前只支持 GNOME", "err_gsettings": "找不到 gsettings，目前只支持 GNOME 桌面",
     "err_windows": "Windows 请使用 ScreenSleepTray.exe", "err_system": "不支持的系统：{0}",
     "err_menu": "当前桌面无法显示托盘菜单，请安装 AppIndicator 支持（见 README）",
-    "err_import": "托盘需要 pystray 和 Pillow，安装方法见 README（{0}）"
+    "err_import": "托盘需要 pystray、Pillow 和 psutil，安装方法见 README（{0}）"
   },
   "zh-TW": {
     "_name": "繁體中文",
@@ -28,6 +29,7 @@
     "tip": "關閉螢幕 {0} / 睡眠 {1}（{2}）",
     "menu_item": "{0} · {1}：{2}", "menu_item_shared": "{0}：{1}", "unsupported": "{0}（本機不支援）",
     "custom": "自訂時間…", "autostart": "開機時自動啟動", "copy_mcp": "複製 MCP 設定", "exit": "結束",
+    "overlay": "效能懸浮窗", "overlay_show": "在螢幕右上角顯示", "cpu": "CPU", "ram": "記憶體", "gpu": "顯示卡", "opacity": "不透明度", "err_overlay": "目前的桌面無法顯示懸浮窗（需要 X11 或 XWayland）",
     "language": "語言 (Language)", "auto": "跟隨系統",
     "hint": "單位：分鐘，0 = 永不", "save": "儲存", "cancel": "取消",
     "copied": "已複製 MCP 設定，貼到用戶端的設定檔即可。",
@@ -39,7 +41,7 @@
     "err_desktop": "尚不支援桌面環境 {0}，目前只支援 GNOME", "err_gsettings": "找不到 gsettings，目前只支援 GNOME 桌面",
     "err_windows": "Windows 請使用 ScreenSleepTray.exe", "err_system": "不支援的系統：{0}",
     "err_menu": "目前的桌面無法顯示系統匣選單，請安裝 AppIndicator 支援（見 README）",
-    "err_import": "系統匣需要 pystray 和 Pillow，安裝方法見 README（{0}）"
+    "err_import": "系統匣需要 pystray、Pillow 和 psutil，安裝方法見 README（{0}）"
   },
   "en": {
     "_name": "English",
@@ -49,6 +51,7 @@
     "tip": "Screen off {0} / Sleep {1} ({2})",
     "menu_item": "{0} · {1}: {2}", "menu_item_shared": "{0}: {1}", "unsupported": "{0} (not supported)",
     "custom": "Custom times…", "autostart": "Start at login", "copy_mcp": "Copy MCP config", "exit": "Exit",
+    "overlay": "Performance overlay", "overlay_show": "Show in the top-right corner", "cpu": "CPU", "ram": "Memory", "gpu": "Graphics", "opacity": "Opacity", "err_overlay": "This desktop can't show the overlay (it needs X11 or XWayland)",
     "language": "Language", "auto": "System default",
     "hint": "In minutes, 0 = never", "save": "Save", "cancel": "Cancel",
     "copied": "MCP config copied. Paste it into your client's config file.",
@@ -60,7 +63,7 @@
     "err_desktop": "Desktop environment {0} is not supported yet; only GNOME is", "err_gsettings": "gsettings not found; only the GNOME desktop is supported",
     "err_windows": "On Windows, use ScreenSleepTray.exe", "err_system": "Unsupported system: {0}",
     "err_menu": "This desktop can't show tray menus. Install AppIndicator support (see README)",
-    "err_import": "The tray needs pystray and Pillow; see README for how to install them ({0})"
+    "err_import": "The tray needs pystray, Pillow and psutil; see README for how to install them ({0})"
   },
   "ja": {
     "_name": "日本語",
@@ -70,6 +73,7 @@
     "tip": "画面オフ {0} / スリープ {1}（{2}）",
     "menu_item": "{0} · {1}：{2}", "menu_item_shared": "{0}：{1}", "unsupported": "{0}（非対応）",
     "custom": "時間を指定…", "autostart": "ログイン時に起動", "copy_mcp": "MCP 設定をコピー", "exit": "終了",
+    "overlay": "パフォーマンス表示", "overlay_show": "画面右上に表示", "cpu": "CPU", "ram": "メモリ", "gpu": "GPU", "opacity": "不透明度", "err_overlay": "このデスクトップではオーバーレイを表示できません（X11 または XWayland が必要です）",
     "language": "言語 (Language)", "auto": "システムに合わせる",
     "hint": "単位：分、0 = なし", "save": "保存", "cancel": "キャンセル",
     "copied": "MCP 設定をコピーしました。クライアントの設定ファイルに貼り付けてください。",
@@ -81,6 +85,6 @@
     "err_desktop": "デスクトップ環境 {0} には未対応です。現在は GNOME のみ対応しています", "err_gsettings": "gsettings が見つかりません。現在は GNOME のみ対応しています",
     "err_windows": "Windows では ScreenSleepTray.exe を使用してください", "err_system": "未対応のシステム：{0}",
     "err_menu": "このデスクトップではトレイメニューを表示できません。AppIndicator を導入してください（README 参照）",
-    "err_import": "トレイには pystray と Pillow が必要です。導入方法は README を参照してください（{0}）"
+    "err_import": "トレイには pystray、Pillow、psutil が必要です。導入方法は README を参照してください（{0}）"
   }
 }

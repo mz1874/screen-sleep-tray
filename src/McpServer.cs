@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace ScreenSleepTray
@@ -70,7 +71,7 @@ namespace ScreenSleepTray
                     return new Obj {
                         { "protocolVersion", Array.IndexOf(Versions, wanted) >= 0 ? wanted : Versions[0] },
                         { "capabilities", new Obj { { "tools", new Obj() } } },
-                        { "serverInfo", new Obj { { "name", "screen-sleep-tray" }, { "version", "1.3.0" } } }
+                        { "serverInfo", new Obj { { "name", "screen-sleep-tray" }, { "version", "1.4.0" } } }
                     };
                 case "ping":
                     return new Obj();
@@ -86,6 +87,12 @@ namespace ScreenSleepTray
         static object[] Tools()
         {
             return new object[] {
+                new Obj {
+                    { "name", "get_system_usage" },
+                    { "description", "Read current CPU, memory and GPU usage of this computer in percent, averaged over about half a second. gpu_percent is null when the system does not report it." },
+                    { "inputSchema", new Obj { { "type", "object" }, { "properties", new Obj() }, { "additionalProperties", false } } },
+                    { "annotations", new Obj { { "readOnlyHint", true }, { "openWorldHint", false } } }
+                },
                 new Obj {
                     { "name", "get_power_timeouts" },
                     { "description", "Read how long this computer idles before the screen turns off and before it sleeps, in minutes (0 = never), for plugged in (ac) and on battery (battery)." },
@@ -122,15 +129,35 @@ namespace ScreenSleepTray
 
         static object CallTool(string name, Obj args)
         {
-            if (name != "get_power_timeouts" && name != "set_power_timeouts")
+            if (name != "get_system_usage" && name != "get_power_timeouts" && name != "set_power_timeouts")
                 throw new RpcException(-32602, "Unknown tool: " + name);
             try
             {
+                if (name == "get_system_usage") return ToolResult(Json.Serialize(Usage()), false);
                 if (name == "set_power_timeouts") Apply(args);
                 return ToolResult(Json.Serialize(Snapshot()), false);
             }
             catch (Exception e) { return ToolResult(e.Message, true); }
         }
+
+        static Obj Usage()
+        {
+            using (SystemUsage u = new SystemUsage())
+            {
+                u.Update();
+                Thread.Sleep(500);
+                u.Update();
+                return new Obj {
+                    { "cpu_percent", Round(u.Cpu) },
+                    { "ram_percent", Round(u.Ram) },
+                    { "ram_used_gb", Round(u.RamUsed / 1073741824.0) },
+                    { "ram_total_gb", Round(u.RamTotal / 1073741824.0) },
+                    { "gpu_percent", Round(u.Gpu) }
+                };
+            }
+        }
+
+        static object Round(double? v) { return v == null ? null : (object)Math.Round(v.Value, 1); }
 
         static void Apply(Obj args)
         {

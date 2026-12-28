@@ -1,13 +1,18 @@
 """在真实系统上冒烟测试（会短暂修改再恢复电源设置，供 CI 使用）。
 
     python tests/smoke.py mcp  <启动命令...>   通过 MCP 读取、修改、核对、恢复
+    python tests/smoke.py overlay <启动命令...>  打开悬浮窗，截屏确认右上角确实出现了（需要 Pillow）
     python tests/smoke.py tray <启动命令...>   启动托盘，确认 10 秒后仍在运行且没有报错
 """
+import base64
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 
 def call(cmd, name, **args):
@@ -27,6 +32,8 @@ def mcp(cmd):
     assert call(cmd, "get_power_timeouts")["ac"] == wanted
     call(cmd, "set_power_timeouts", power_source="ac", **before)
     assert call(cmd, "get_power_timeouts")["ac"] == before
+    usage = call(cmd, "get_system_usage")
+    assert 0 <= usage["cpu_percent"] <= 100 and 0 < usage["ram_percent"] < 100 and usage["ram_total_gb"] > 1
 
 
 def uses_appindicator(group):
@@ -37,6 +44,47 @@ def uses_appindicator(group):
         except OSError:
             pass
     return False
+
+
+def enable_overlay():
+    """直接写入设置，等同于用户在菜单里打开悬浮窗；只用于一次性的 CI 环境。"""
+    if os.name == "nt":
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\ScreenSleepTray") as key:
+            winreg.SetValueEx(key, "Overlay", 0, winreg.REG_DWORD, 1)
+            winreg.SetValueEx(key, "OverlayOpacity", 0, winreg.REG_DWORD, 100)
+        return
+    home = Path.home()
+    base = home / "Library/Application Support" if sys.platform == "darwin" else \
+        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    path = base / "screen-sleep-tray/overlay.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"visible": true, "opacity": 100}', encoding="utf-8")
+
+
+def corner():
+    """屏幕右上角的截图，以及其中接近悬浮窗背景色的像素数。"""
+    from PIL import ImageGrab
+    img = ImageGrab.grab().convert("RGB")
+    img = img.crop((max(0, img.width - 260), 0, img.width, 200))
+    data = img.tobytes()
+    near = sum(all(abs(a - b) <= 6 for a, b in zip(data[i:i + 3], (24, 26, 32))) for i in range(0, len(data), 3))
+    return img, near
+
+
+def overlay(cmd):
+    _, before = corner()
+    enable_overlay()
+    p = subprocess.Popen(cmd, stderr=subprocess.PIPE, start_new_session=os.name == "posix")
+    time.sleep(8)
+    img, after = corner()
+    os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+    print(p.communicate()[1].decode(errors="replace"))
+    data = io.BytesIO()
+    img.save(data, "PNG")
+    print("PNG:" + base64.b64encode(data.getvalue()).decode() + ":END")
+    print("background pixels: %d -> %d" % (before, after))
+    assert after - before > 5000, "overlay not visible"
 
 
 def tray(cmd):
@@ -57,5 +105,5 @@ def tray(cmd):
         assert indicator, "AppIndicator is not in use"
 
 
-{"mcp": mcp, "tray": tray}[sys.argv[1]](sys.argv[2:])
+{"mcp": mcp, "tray": tray, "overlay": overlay}[sys.argv[1]](sys.argv[2:])
 print("OK")

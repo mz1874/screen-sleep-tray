@@ -3,8 +3,8 @@
 
 发布时由 build.sh 打包成 dmg / deb / 单文件程序，用户不需要 Python。从源码运行：
 
-    python3 screen_sleep.py               托盘常驻（需要 pystray 和 Pillow）
-    python3 screen_sleep.py --mcp         MCP 服务（stdio，只用标准库）
+    python3 screen_sleep.py               托盘常驻（需要 pystray、Pillow 和 psutil）
+    python3 screen_sleep.py --mcp         MCP 服务（stdio；只有读取使用率需要 psutil）
     python3 screen_sleep.py --mcp-config  打印 MCP 客户端配置
 
 MCP 的工具名、参数和返回格式与 Windows 版一致。需要 Python 3.8+，以及同目录的 strings.json。
@@ -21,7 +21,9 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = "1.3.0"
+import overlay
+
+VERSION = "1.4.0"
 FROZEN = getattr(sys, "frozen", False)      # 是否为打包后的程序
 AC, BATTERY = "ac", "battery"
 SCREEN, SLEEP = "screen_off_minutes", "sleep_minutes"
@@ -205,6 +207,11 @@ def _minutes_schema(text):
 
 
 TOOLS = [
+    {"name": "get_system_usage",
+     "description": "Read current CPU, memory and GPU usage of this computer in percent, averaged over about "
+                    "half a second. gpu_percent is null when the system does not report it.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+     "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "get_power_timeouts",
      "description": "Read how long this computer idles before the screen turns off and before it sleeps, "
                     "in minutes (0 = never), for plugged in (ac) and on battery (battery).",
@@ -237,6 +244,15 @@ def snapshot(backend):
             AC: backend.get(AC), BATTERY: backend.get(BATTERY), "note": backend.note}
 
 
+def system_usage():
+    usage = overlay.Usage(run)
+    time.sleep(0.5)
+    values, memory = usage.read(), usage.psutil.virtual_memory()
+    return {"cpu_percent": values["cpu"], "ram_percent": values["ram"],
+            "ram_used_gb": round((memory.total - memory.available) / 2 ** 30, 1),
+            "ram_total_gb": round(memory.total / 2 ** 30, 1), "gpu_percent": values["gpu"]}
+
+
 def parse_changes(backend, args):
     unknown = set(args) - {SCREEN, SLEEP, "power_source"}
     if unknown:
@@ -266,13 +282,17 @@ def parse_changes(backend, args):
 
 
 def call_tool(name, args, get_backend):
-    if name not in ("get_power_timeouts", "set_power_timeouts"):
+    if name not in [tool["name"] for tool in TOOLS]:
         raise RpcError(-32602, "Unknown tool: %s" % name)
     try:
-        backend = get_backend()
-        if name == "set_power_timeouts":
-            backend.apply(parse_changes(backend, args))
-        text, failed = json.dumps(snapshot(backend), ensure_ascii=False), False
+        if name == "get_system_usage":
+            result = system_usage()
+        else:
+            backend = get_backend()
+            if name == "set_power_timeouts":
+                backend.apply(parse_changes(backend, args))
+            result = snapshot(backend)
+        text, failed = json.dumps(result, ensure_ascii=False), False
     except Exception as e:
         text, failed = str(e), True
     return {"content": [{"type": "text", "text": text}], "isError": failed}
@@ -486,8 +506,11 @@ def make_image():
 
 class Tray:
     def __init__(self, backend):
+        if platform.system() == "Linux":
+            overlay.GtkWindow.prepare()
         import pystray
         self.ps, self.backend = pystray, backend
+        self.overlay = overlay.Overlay(config_dir() / "overlay.json", run)
         self.battery = backend.has_battery()
         self.state = self.read()
         self.icon = pystray.Icon("screen-sleep-tray", make_image(), self.title(), self.menu())
@@ -521,8 +544,33 @@ class Tray:
                     Item(t("copy_mcp" if platform.system() == "Darwin" else "show_mcp"),
                          lambda icon, item: threading.Thread(
                              target=self.guard, args=(share_mcp_config,), daemon=True).start()),
+                    Item(t("overlay"), self.overlay_menu()),
                     Item(t("language"), Menu(self.language_item(None), *map(self.language_item, STRINGS))),
                     Item(t("exit"), lambda icon, item: icon.stop()))
+
+    def overlay_menu(self):
+        Menu, Item, settings = self.ps.Menu, self.ps.MenuItem, self.overlay.settings
+
+        def toggle(key, text):
+            return Item(text, lambda icon, item: self.change_overlay(key, not settings[key]),
+                        checked=lambda item: settings[key])
+
+        def opacity(percent):
+            return Item("%d%%" % percent, lambda icon, item: self.change_overlay("opacity", percent),
+                        checked=lambda item: settings["opacity"] == percent, radio=True)
+        return Menu(toggle("visible", t("overlay_show")), Menu.SEPARATOR,
+                    *[toggle(key, t(key)) for key in overlay.ITEMS], Menu.SEPARATOR,
+                    Item(lambda item: t("menu_item_shared", t("opacity"), "%d%%" % settings["opacity"]),
+                         Menu(*map(opacity, overlay.OPACITIES))))
+
+    def change_overlay(self, key, value):
+        def action():
+            try:
+                self.overlay.change(key, value)
+            except RuntimeError:
+                raise PowerError(t("err_overlay"))
+        self.guard(action)
+        self.icon.update_menu()
 
     def language_item(self, code):
         def choose(icon, item):
@@ -577,6 +625,10 @@ class Tray:
 
     def watch(self, icon):
         icon.visible = True
+        try:
+            self.overlay.start()
+        except Exception as e:
+            print("overlay: %s" % e, file=sys.stderr)
         while True:                            # 设置可能被 MCP 或系统设置改动
             time.sleep(10)
             try:

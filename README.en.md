@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-A small tray tool for changing how long your computer idles before the **screen turns off** and before it **sleeps**. AI assistants can use it too, through MCP.
+A small tray tool for changing how long your computer idles before the **screen turns off** and before it **sleeps**. It can also show CPU, memory and GPU usage in the top-right corner of the screen. AI assistants can use it through MCP.
 
 The interface is available in English, Simplified Chinese, Traditional Chinese and Japanese. It follows the system language, and you can switch in the right-click menu.
 
@@ -28,6 +28,15 @@ Get the file for your system from [Releases](https://github.com/mz1874/screen-sl
 - Right-click the icon (click on macOS): presets, start at login, MCP config, language, exit
 - On Windows you can also hover to see the current settings, or left-click to enter any number of minutes (0 = never)
 
+### Performance overlay
+
+Turn it on under "Performance overlay" in the tray menu to show usage in the top-right corner of the screen, updated every second. It is off by default.
+
+- Turn CPU, memory (RAM) and graphics (GPU) on or off individually
+- Opacity from 20% to 100%
+- Always on top, and clicks pass through to the window below
+- "--" means GPU usage isn't available: Windows needs Windows 10 1709 or later; Linux supports AMD and NVIDIA, but not Intel graphics yet
+
 Windows 11 may hide new icons behind "^" on the taskbar; drag the icon out to keep it visible.
 
 ## MCP
@@ -52,6 +61,7 @@ Paste the result into your MCP client's config, for example:
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
+| `get_system_usage` | none | Reads CPU, memory and GPU usage |
 | `get_power_timeouts` | none | Reads the current settings |
 | `set_power_timeouts` | `screen_off_minutes`, `sleep_minutes` (0 = never, or 1–1440; at least one); `power_source`: `current` (default) / `ac` / `battery` / `both` | Changes the settings immediately |
 

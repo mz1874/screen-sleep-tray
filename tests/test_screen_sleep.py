@@ -1,4 +1,5 @@
 """用模拟的系统命令测试，任何系统上都能运行：python3 -m unittest discover tests"""
+import importlib.util
 import json
 import os
 import plistlib
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mac-linux"))
+import overlay  # noqa: E402
 import screen_sleep as s  # noqa: E402
 
 PMSET = """Battery Power:
@@ -126,6 +128,48 @@ class Gnome(unittest.TestCase):
         self.assertEqual(self.db, before)
 
 
+class Usage(unittest.TestCase):
+    def usage(self, system, output="", sysfs="/none", nvidia=None):
+        fake = types.SimpleNamespace(cpu_percent=lambda: 12.5, virtual_memory=lambda: types.SimpleNamespace(
+            percent=40.0, total=16 * 2 ** 30, available=10 * 2 ** 30))
+        with mock.patch.dict(sys.modules, psutil=fake), mock.patch("shutil.which", return_value=nvidia):
+            return overlay.Usage(lambda *cmd: output, system, sysfs)
+
+    def test_mac_gpu(self):
+        text = '"PerformanceStatistics" = {"Device Utilization %"=37,"Renderer Utilization %"=30}'
+        self.assertEqual(self.usage("Darwin", text).read(), {"cpu": 12.5, "ram": 40.0, "gpu": 37.0})
+        self.assertIsNone(self.usage("Darwin").gpu())
+
+    def test_linux_gpu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(self.usage("Linux", sysfs=tmp).gpu())
+            card = Path(tmp, "class/drm/card1/device")
+            card.mkdir(parents=True)
+            (card / "gpu_busy_percent").write_text("21\n")
+            self.assertEqual(self.usage("Linux", sysfs=tmp).gpu(), 21)
+            self.assertEqual(self.usage("Linux", "5\n64\n", tmp, "nvidia-smi").gpu(), 64)
+            power = Path(tmp, "bus/pci/drivers/nvidia/0000/power")
+            power.mkdir(parents=True)
+            (power / "runtime_status").write_text("suspended\n")
+            self.assertEqual(self.usage("Linux", "64\n", tmp, "nvidia-smi").gpu(), 21)
+
+    def test_bad_settings_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "o.json")
+            for text in ("", "[]", '{"opacity": "x", "cpu": 3, "foo": 1}'):
+                path.write_text(text)
+                self.assertEqual(overlay.Overlay(path, None).settings, dict(overlay.DEFAULTS), text)
+            path.write_text('{"opacity": 0}')
+            self.assertEqual(overlay.Overlay(path, None).settings["opacity"], 20)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is not installed")
+    def test_draw(self):
+        img = overlay.draw({"cpu": 50, "gpu": None}, 50, 2)
+        self.assertEqual(img.size, (332, 112))
+        self.assertEqual((img.getpixel((0, 0))[3], img.getpixel((166, 6))[3]), (0, 128))
+        self.assertEqual(img.getpixel((100, 36))[:3], (74, 201, 126))
+
+
 class Other(unittest.TestCase):
     def test_protocol(self):
         def rpc(**m):
@@ -210,12 +254,20 @@ class Other(unittest.TestCase):
             self.assertEqual([i.text for i in tray.icon.menu][:4],
                              ["接电源 · 息屏：5 分钟", "接电源 · 睡眠：1 小时", "用电池 · 息屏：1 分钟", "用电池 · 睡眠：从不"])
             self.assertEqual([i.text for i in tray.icon.menu[0].action if i.checked(i)], ["5 分钟"])
-            langs = {i.text: i for i in tray.icon.menu[6].action}
+            panel = tray.icon.menu[6].action
+            self.assertEqual([i.text for i in panel], ["在屏幕右上角显示", "CPU", "内存", "显卡", "不透明度：80%"])
+            panel[3].action(tray.icon, None)
+            {i.text: i for i in panel[4].action}["30%"].action(tray.icon, None)
+            self.assertEqual(panel[4].text, "不透明度：30%")
+            self.assertFalse(panel[3].checked(None))
+            saved = overlay.Overlay(Path(tmp) / "x/overlay.json", None).settings
+            self.assertEqual((saved["visible"], saved["ram"], saved["gpu"], saved["opacity"]), (False, True, False, 30))
+            langs = {i.text: i for i in tray.icon.menu[7].action}
             langs["English"].action(tray.icon, None)
             self.assertEqual(s.language_choice(), "en")
             self.assertEqual(tray.icon.title, "Screen off 5 min / Sleep 1 hour (Plugged in)")
             self.assertEqual(tray.icon.menu[0].text, "Plugged in · Screen off: 5 min")
-            {i.text: i for i in tray.icon.menu[6].action}["System default"].action(tray.icon, None)
+            {i.text: i for i in tray.icon.menu[7].action}["System default"].action(tray.icon, None)
             self.assertIsNone(s.language_choice())
             self.assertEqual(s.language, "zh-CN")
 

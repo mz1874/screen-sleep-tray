@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Screen Sleep Tray")]
 [assembly: AssemblyProduct("Screen Sleep Tray")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace ScreenSleepTray
 {
@@ -58,6 +58,7 @@ namespace ScreenSleepTray
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         SettingsForm form;
+        OverlayForm overlay;
 
         public TrayContext()
         {
@@ -75,6 +76,7 @@ namespace ScreenSleepTray
             timer.Interval = 5000;
             timer.Tick += delegate { UpdateTip(); };
             timer.Start();
+            ApplyOverlay();
         }
 
         void UpdateTip()
@@ -112,9 +114,59 @@ namespace ScreenSleepTray
             };
             menu.Items.Add(auto);
             menu.Items.Add(Lang.T("copy_mcp"), null, delegate { CopyMcpConfig(); });
+            AddOverlayMenu();
             AddLanguages();
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Lang.T("exit"), null, delegate { ExitThread(); });
+        }
+
+        void AddOverlayMenu()
+        {
+            ToolStripMenuItem parent = new ToolStripMenuItem(Lang.T("overlay"));
+            AddOverlayOption(parent, Lang.T("overlay_show"), OverlaySettings.Visible,
+                delegate { OverlaySettings.Visible = !OverlaySettings.Visible; });
+            parent.DropDownItems.Add(new ToolStripSeparator());
+            AddOverlayOption(parent, Lang.T("cpu"), OverlaySettings.Cpu, delegate { OverlaySettings.Cpu = !OverlaySettings.Cpu; });
+            AddOverlayOption(parent, Lang.T("ram"), OverlaySettings.Ram, delegate { OverlaySettings.Ram = !OverlaySettings.Ram; });
+            AddOverlayOption(parent, Lang.T("gpu"), OverlaySettings.Gpu, delegate { OverlaySettings.Gpu = !OverlaySettings.Gpu; });
+            parent.DropDownItems.Add(new ToolStripSeparator());
+
+            int now = OverlaySettings.Opacity;
+            ToolStripMenuItem opacity = new ToolStripMenuItem(Lang.T("menu_item_shared", Lang.T("opacity"), now + "%"));
+            for (int p = 100; p >= 20; p -= 10)
+            {
+                int percent = p;
+                AddOverlayOption(opacity, percent + "%", percent == now, delegate { OverlaySettings.Opacity = percent; });
+            }
+            parent.DropDownItems.Add(opacity);
+            menu.Items.Add(parent);
+        }
+
+        void AddOverlayOption(ToolStripMenuItem parent, string text, bool isChecked, MethodInvoker change)
+        {
+            ToolStripMenuItem item = new ToolStripMenuItem(text);
+            item.Checked = isChecked;
+            item.Click += delegate
+            {
+                try { change(); ApplyOverlay(); } catch (Exception e) { Program.ShowError(e); }
+            };
+            parent.DropDownItems.Add(item);
+        }
+
+        void ApplyOverlay()
+        {
+            bool show = OverlaySettings.Visible && (OverlaySettings.Cpu || OverlaySettings.Ram || OverlaySettings.Gpu);
+            if (!show)
+            {
+                if (overlay != null) overlay.Dispose();
+                overlay = null;
+            }
+            else if (overlay != null) overlay.ApplySettings();
+            else
+            {
+                overlay = new OverlayForm();
+                overlay.Show();
+            }
         }
 
         void AddLanguages()
@@ -210,6 +262,7 @@ namespace ScreenSleepTray
 
         protected override void ExitThreadCore()
         {
+            if (overlay != null) overlay.Dispose();
             timer.Stop();
             tray.Visible = false;
             tray.Dispose();
