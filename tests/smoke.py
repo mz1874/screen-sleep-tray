@@ -77,8 +77,19 @@ def overlay(cmd):
     _, before = corner()
     enable_overlay()
     p = subprocess.Popen(cmd, stderr=subprocess.PIPE, start_new_session=os.name == "posix")
-    time.sleep(8)
-    img, after = corner()
+    start = time.monotonic()
+    while True:         # CI 机器有时很慢，最多等 40 秒
+        time.sleep(2)
+        img, after = corner()
+        elapsed = time.monotonic() - start
+        if after - before > 5000 or elapsed > 40 or p.poll() is not None:
+            break
+    print("waited %.0f s, exit code %s" % (elapsed, p.poll()))
+    if os.name == "nt":
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-Process -Id %d | Format-List Id,CPU,Responding,StartTime,MainWindowTitle; "
+                        "Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 3 "
+                        "-ErrorAction SilentlyContinue | Format-List TimeCreated,Message" % p.pid])
     os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
     print(p.communicate()[1].decode(errors="replace"))
     data = io.BytesIO()
