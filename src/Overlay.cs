@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -95,9 +96,26 @@ namespace ScreenSleepTray
                 Region = new Region(path);
                 if (old != null) old.Dispose();
             }
-            Opacity = OverlaySettings.Opacity / 100.0;
+            ApplyOpacity();
             Place();
             Invalidate();
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool SetLayeredWindowAttributes(IntPtr window, uint colorKey, byte alpha, uint flags);
+
+        /// <summary>
+        /// 不用 Form.Opacity：它在 100% 时不设置透明度属性，而带 LAYERED 样式的窗口没有该属性就完全不显示。
+        /// </summary>
+        void ApplyOpacity()
+        {
+            if (IsHandleCreated) SetLayeredWindowAttributes(Handle, 0, (byte)(OverlaySettings.Opacity * 255 / 100), 2);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyOpacity();
         }
 
         void Place()
