@@ -22,6 +22,9 @@ jobs:
       - run: |
           python -m pip install pillow
           python tests/smoke.py overlay .\ScreenSleepTray.exe
+        env:
+          # ARM 测试机停在 Windows 首次开机设置页，全屏遮住所有窗口，截屏看不到悬浮窗
+          SCREEN_COVERED: ${{ matrix.os == 'windows-11-arm' && '1' || '' }}
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'windows-2022'
         with:

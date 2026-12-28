@@ -73,6 +73,36 @@ def corner():
     return img, near
 
 
+def check_window(pid):
+    """Windows：直接向系统查询悬浮窗的状态，不受其他窗口遮挡影响。"""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.SetProcessDPIAware()
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetLayeredWindowAttributes.argtypes = [wintypes.HWND] + [ctypes.c_void_p] * 3
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(wintypes.HWND(hwnd)):
+            rect, alpha = wintypes.RECT(), ctypes.c_ubyte()
+            user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+            ok = user32.GetLayeredWindowAttributes(hwnd, None, ctypes.byref(alpha), None)
+            style = user32.GetWindowLongW(hwnd, -20)
+            found.append((bool(ok), alpha.value, bool(style & 0x8), bool(style & 0x20),
+                          user32.GetSystemMetrics(0) - rect.right, rect.top))
+        return True
+
+    user32.EnumWindows(visit, 0)
+    print("windows (layered, alpha, topmost, click-through, from right, from top):", found)
+    assert len(found) == 1, "expected exactly one visible window"
+    layered, alpha, topmost, through, right, top = found[0]
+    assert layered and alpha == 255 and topmost and through and 0 <= right < 60 and 0 < top < 150
+
+
 def overlay(cmd):
     _, before = corner()
     enable_overlay()
@@ -85,18 +115,20 @@ def overlay(cmd):
         if after - before > 5000 or elapsed > 40 or p.poll() is not None:
             break
     print("waited %.0f s, exit code %s" % (elapsed, p.poll()))
-    if os.name == "nt":
-        subprocess.run(["powershell", "-NoProfile", "-Command",
-                        "Get-Process -Id %d | Format-List Id,CPU,Responding,StartTime,MainWindowTitle; "
-                        "Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 3 "
-                        "-ErrorAction SilentlyContinue | Format-List TimeCreated,Message" % p.pid])
-    os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+    try:
+        if os.name == "nt":
+            check_window(p.pid)
+    finally:
+        os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
     print(p.communicate()[1].decode(errors="replace"))
     data = io.BytesIO()
     img.save(data, "PNG")
     print("PNG:" + base64.b64encode(data.getvalue()).decode() + ":END")
     print("background pixels: %d -> %d" % (before, after))
-    assert after - before > 5000, "overlay not visible"
+    if os.environ.get("SCREEN_COVERED"):
+        print("pixel check skipped: the screen is covered on this machine")
+    else:
+        assert after - before > 5000, "overlay not visible"
 
 
 def tray(cmd):
