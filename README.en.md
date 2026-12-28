@@ -30,11 +30,12 @@ Get the file for your system from [Releases](https://github.com/mz1874/screen-sl
 
 ### Performance overlay
 
-Turn it on under "Performance overlay" in the tray menu to show usage in the top-right corner of the screen, updated every second. It is off by default.
+Turn it on under "Performance overlay" in the tray menu to show usage in the top-right corner of the screen, updated every second (GPU every 2–3 seconds). It is off by default.
 
 - Turn CPU, memory (RAM) and graphics (GPU) on or off individually
-- Opacity from 20% to 100%
-- Always on top, and clicks pass through to the window below
+- Opacity from 20% to 100%, and a preset or custom background color
+- Tick "Allow dragging" to move it anywhere with the mouse, including other monitors; untick it to lock it in place. "Reset position" returns it to the top-right corner
+- Always on top. While locked, clicks pass through to the window below
 - "--" means GPU usage isn't available: Windows needs Windows 10 1709 or later; Linux supports AMD and NVIDIA, but not Intel graphics yet
 
 Windows 11 may hide new icons behind "^" on the taskbar; drag the icon out to keep it visible.

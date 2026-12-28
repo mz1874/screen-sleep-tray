@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Screen Sleep Tray")]
 [assembly: AssemblyProduct("Screen Sleep Tray")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace ScreenSleepTray
 {
@@ -54,10 +53,15 @@ namespace ScreenSleepTray
         const string RunName = "ScreenSleepTray";
         static readonly uint[] PresetMinutes = { 1, 2, 3, 5, 10, 15, 30, 60, 120, 0 };
 
+        static readonly Dictionary<string, int> Backgrounds = new Dictionary<string, int> {
+            { "bg_dark", 0x181A20 }, { "bg_black", 0x000000 }, { "bg_white", 0xF5F6F8 },
+            { "bg_blue", 0x12305C }, { "bg_green", 0x123D2E }, { "bg_purple", 0x35204F }
+        };
+
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         SettingsForm form;
+        int tipTime;
         OverlayForm overlay;
 
         public TrayContext()
@@ -72,16 +76,15 @@ namespace ScreenSleepTray
             };
             UpdateTip();
             tray.Visible = true;
-            // 设置可能被 MCP 或系统设置改动，定时刷新悬停提示
-            timer.Interval = 5000;
-            timer.Tick += delegate { UpdateTip(); };
-            timer.Start();
+            // 设置可能被 MCP 或系统设置改动，鼠标移到图标上时才刷新提示，平时不占用 CPU
+            tray.MouseMove += delegate { if (Environment.TickCount - tipTime > 1000) UpdateTip(); };
             ApplyOverlay();
         }
 
         void UpdateTip()
         {
             string text;
+            tipTime = Environment.TickCount;
             try
             {
                 Source s = PowerSettings.CurrentSource;
@@ -126,9 +129,14 @@ namespace ScreenSleepTray
             AddOverlayOption(parent, Lang.T("overlay_show"), OverlaySettings.Visible,
                 delegate { OverlaySettings.Visible = !OverlaySettings.Visible; });
             parent.DropDownItems.Add(new ToolStripSeparator());
-            AddOverlayOption(parent, Lang.T("cpu"), OverlaySettings.Cpu, delegate { OverlaySettings.Cpu = !OverlaySettings.Cpu; });
-            AddOverlayOption(parent, Lang.T("ram"), OverlaySettings.Ram, delegate { OverlaySettings.Ram = !OverlaySettings.Ram; });
-            AddOverlayOption(parent, Lang.T("gpu"), OverlaySettings.Gpu, delegate { OverlaySettings.Gpu = !OverlaySettings.Gpu; });
+            // 悬浮窗没打开时点某一项，表示想看这一项：打开悬浮窗，而不是悄悄把它关掉
+            bool visible = OverlaySettings.Visible;
+            AddOverlayOption(parent, Lang.T("cpu"), OverlaySettings.Cpu,
+                delegate { OverlaySettings.Cpu = !visible || !OverlaySettings.Cpu; OverlaySettings.Visible = true; });
+            AddOverlayOption(parent, Lang.T("ram"), OverlaySettings.Ram,
+                delegate { OverlaySettings.Ram = !visible || !OverlaySettings.Ram; OverlaySettings.Visible = true; });
+            AddOverlayOption(parent, Lang.T("gpu"), OverlaySettings.Gpu,
+                delegate { OverlaySettings.Gpu = !visible || !OverlaySettings.Gpu; OverlaySettings.Visible = true; });
             parent.DropDownItems.Add(new ToolStripSeparator());
 
             int now = OverlaySettings.Opacity;
@@ -139,7 +147,31 @@ namespace ScreenSleepTray
                 AddOverlayOption(opacity, percent + "%", percent == now, delegate { OverlaySettings.Opacity = percent; });
             }
             parent.DropDownItems.Add(opacity);
+            AddBackgrounds(parent);
+            parent.DropDownItems.Add(new ToolStripSeparator());
+            AddOverlayOption(parent, Lang.T("move"), OverlaySettings.Movable,
+                delegate { OverlaySettings.Movable = !OverlaySettings.Movable; });
+            AddOverlayOption(parent, Lang.T("reset_pos"), false, delegate { OverlaySettings.Position = null; });
             menu.Items.Add(parent);
+        }
+
+        void AddBackgrounds(ToolStripMenuItem parent)
+        {
+            ToolStripMenuItem colors = new ToolStripMenuItem(Lang.T("background"));
+            int now = OverlaySettings.Background.ToArgb();
+            bool preset = false;
+            foreach (KeyValuePair<string, int> b in Backgrounds)
+            {
+                Color color = Color.FromArgb(255, Color.FromArgb(b.Value));
+                preset |= color.ToArgb() == now;
+                AddOverlayOption(colors, Lang.T(b.Key), color.ToArgb() == now, delegate { OverlaySettings.Background = color; });
+            }
+            AddOverlayOption(colors, Lang.T("bg_custom"), !preset, delegate
+            {
+                using (ColorDialog d = new ColorDialog { FullOpen = true, Color = OverlaySettings.Background })
+                    if (d.ShowDialog() == DialogResult.OK) OverlaySettings.Background = d.Color;
+            });
+            parent.DropDownItems.Add(colors);
         }
 
         void AddOverlayOption(ToolStripMenuItem parent, string text, bool isChecked, MethodInvoker change)
@@ -249,7 +281,7 @@ namespace ScreenSleepTray
 
         void CopyMcpConfig()
         {
-            string path = new JavaScriptSerializer().Serialize(Application.ExecutablePath);
+            string path = "\"" + Application.ExecutablePath.Replace("\\", "\\\\") + "\"";
             string config = "{\r\n  \"mcpServers\": {\r\n    \"screen-sleep\": {\r\n      \"command\": " + path
                           + ",\r\n      \"args\": [\"--mcp\"]\r\n    }\r\n  }\r\n}";
             try
@@ -263,7 +295,6 @@ namespace ScreenSleepTray
         protected override void ExitThreadCore()
         {
             if (overlay != null) overlay.Dispose();
-            timer.Stop();
             tray.Visible = false;
             tray.Dispose();
             base.ExitThreadCore();

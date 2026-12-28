@@ -13,6 +13,7 @@ namespace ScreenSleepTray
 
         long lastIdle, lastTotal;
         IntPtr query, gpuCounter;
+        bool gpuOpened;
 
         [StructLayout(LayoutKind.Sequential)]
         struct MemoryStatus
@@ -38,15 +39,17 @@ namespace ScreenSleepTray
 
         const uint PdhDouble = 0x200, PdhMoreData = 0x800007D2;
 
-        public SystemUsage()
+        void OpenGpu()
         {
+            gpuOpened = true;
             // 显卡计数器从 Windows 10 1709 开始提供；用英文名添加，与系统语言无关
             if (PdhOpenQueryW(null, IntPtr.Zero, out query) != 0) { query = IntPtr.Zero; return; }
             if (PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out gpuCounter) != 0)
                 gpuCounter = IntPtr.Zero;
         }
 
-        public void Update()
+        /// <param name="gpu">读取显卡开销最大，传 false 时保留上次的值。</param>
+        public void Update(bool gpu = true)
         {
             long idle, kernel, user;
             if (GetSystemTimes(out idle, out kernel, out user))
@@ -67,6 +70,8 @@ namespace ScreenSleepTray
                 Ram = 100.0 * RamUsed / RamTotal;
             }
 
+            if (!gpu) return;
+            if (!gpuOpened) OpenGpu();
             Gpu = gpuCounter != IntPtr.Zero && PdhCollectQueryData(query) == 0 ? ReadGpu() : null;
         }
 

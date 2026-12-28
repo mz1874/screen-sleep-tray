@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
-using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
 namespace ScreenSleepTray
@@ -23,7 +22,35 @@ namespace ScreenSleepTray
         {
             using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("strings.json"))
             using (StreamReader r = new StreamReader(s, Encoding.UTF8))
-                return new JavaScriptSerializer().Deserialize<Dictionary<string, Dictionary<string, string>>>(r.ReadToEnd());
+                return Parse(r.ReadToEnd());
+        }
+
+        /// <summary>
+        /// 只解析 {"语言": {"键": "文字"}} 这一种格式。
+        /// 不用 JavaScriptSerializer：它会加载整套 System.Web，让常驻内存明显变大。
+        /// </summary>
+        static Dictionary<string, Dictionary<string, string>> Parse(string json)
+        {
+            Dictionary<string, Dictionary<string, string>> all = new Dictionary<string, Dictionary<string, string>>();
+            Dictionary<string, string> language = null;
+            string key = null;
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < json.Length; i++)
+            {
+                if (json[i] == '{' && key != null) { all[key] = language = new Dictionary<string, string>(); key = null; }
+                if (json[i] != '"') continue;
+                text.Length = 0;
+                while (json[++i] != '"')
+                {
+                    if (json[i] != '\\') { text.Append(json[i]); continue; }
+                    char c = json[++i];
+                    if (c == 'u') { text.Append((char)Convert.ToInt32(json.Substring(i + 1, 4), 16)); i += 4; }
+                    else text.Append(c == 'n' ? '\n' : c == 't' ? '\t' : c);
+                }
+                if (key == null) key = text.ToString();
+                else { language[key] = text.ToString(); key = null; }
+            }
+            return all;
         }
 
         public static IEnumerable<string> Codes { get { return All.Keys; } }

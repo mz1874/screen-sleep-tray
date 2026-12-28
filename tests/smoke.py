@@ -2,6 +2,9 @@
 
     python tests/smoke.py mcp  <启动命令...>   通过 MCP 读取、修改、核对、恢复
     python tests/smoke.py overlay <启动命令...>  打开悬浮窗，截屏确认右上角确实出现了（需要 Pillow）
+    python tests/smoke.py drag <启动命令...>     用鼠标拖动悬浮窗，确认位置被保存
+    python tests/smoke.py color                  打开自定义颜色窗口（macOS / Linux）
+    python tests/smoke.py perf <启动命令...>     打印内存和 CPU 占用（需要 psutil）
     python tests/smoke.py tray <启动命令...>   启动托盘，确认 10 秒后仍在运行且没有报错
 """
 import base64
@@ -46,20 +49,158 @@ def uses_appindicator(group):
     return False
 
 
-def enable_overlay():
+def settings_file():
+    home = Path.home()
+    base = home / "Library/Application Support" if sys.platform == "darwin" else \
+        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return base / "screen-sleep-tray/overlay.json"
+
+
+def enable_overlay(movable=False):
     """直接写入设置，等同于用户在菜单里打开悬浮窗；只用于一次性的 CI 环境。"""
     if os.name == "nt":
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\ScreenSleepTray") as key:
-            winreg.SetValueEx(key, "Overlay", 0, winreg.REG_DWORD, 1)
-            winreg.SetValueEx(key, "OverlayOpacity", 0, winreg.REG_DWORD, 100)
+            for name, value in (("Overlay", 1), ("OverlayOpacity", 100), ("OverlayMovable", int(movable))):
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
         return
-    home = Path.home()
-    base = home / "Library/Application Support" if sys.platform == "darwin" else \
-        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
-    path = base / "screen-sleep-tray/overlay.json"
+    path = settings_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"visible": true, "opacity": 100}', encoding="utf-8")
+    path.write_text(json.dumps({"visible": True, "opacity": 100, "movable": movable}), encoding="utf-8")
+
+
+def saved_position():
+    if os.name != "nt":
+        return json.loads(settings_file().read_text(encoding="utf-8"))["position"]
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\ScreenSleepTray") as key:
+        try:
+            return [winreg.QueryValueEx(key, name)[0] for name in ("OverlayX", "OverlayY")]
+        except FileNotFoundError:
+            return []
+
+
+def mouse_drag(start, end):
+    """用系统的鼠标事件从 start 拖到 end。"""
+    middle = [(a + b) // 2 for a, b in zip(start, end)]
+    if os.name == "nt":
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.SetCursorPos(*start)
+        for flag, point in ((2, start), (0, middle), (0, end), (4, end)):
+            user32.SetCursorPos(*point)
+            time.sleep(0.2)
+            if flag:
+                user32.mouse_event(flag, 0, 0, 0, 0)
+            time.sleep(0.2)
+    elif sys.platform == "darwin":
+        import Quartz as Q
+        for kind, point in ((Q.kCGEventMouseMoved, start), (Q.kCGEventLeftMouseDown, start),
+                            (Q.kCGEventLeftMouseDragged, middle), (Q.kCGEventLeftMouseDragged, end),
+                            (Q.kCGEventLeftMouseUp, end)):
+            Q.CGEventPost(Q.kCGHIDEventTap, Q.CGEventCreateMouseEvent(None, kind, point, Q.kCGMouseButtonLeft))
+            time.sleep(0.3)
+    else:
+        for args in (["mousemove", *start], ["mousedown", 1], ["mousemove", *middle], ["mousemove", *end], ["mouseup", 1]):
+            subprocess.run(["xdotool", *map(str, args)], check=True)
+            time.sleep(0.2)
+
+
+def drag(cmd):
+    """打开“允许拖动”，用鼠标拖动悬浮窗，确认位置被保存，并且重启后仍在新位置。"""
+    if os.environ.get("SCREEN_COVERED"):
+        print("skipped: the screen is covered on this machine")
+        return
+    from PIL import ImageGrab
+    enable_overlay(movable=True)
+    shift = (-300, 200)
+
+    def start():
+        p = subprocess.Popen(cmd, start_new_session=os.name == "posix")
+        time.sleep(10)
+        return p
+
+    def stop(p):
+        os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
+        p.wait()
+
+    def visible_at(x, y):
+        """悬浮窗左侧空白处应是背景色。"""
+        img = ImageGrab.grab(include_layered_windows=True).convert("RGB")
+        dots = [img.getpixel((x + 4, y + dy)) for dy in range(12, 66, 6)]
+        return all(abs(a - b) <= 6 for dot in dots for a, b in zip(dot, (24, 26, 32)))
+
+    img = ImageGrab.grab()
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
+    x = img.width - 166 - 12
+    p = start()
+    try:
+        y = next(y for y in range(0, 120) if visible_at(x, y))
+        print("start", (x, y))
+        mouse_drag((x + 60, y + 4), (x + 60 + shift[0], y + 4 + shift[1]))
+        time.sleep(3)
+        position = saved_position()
+        print("saved", position)
+        assert position and visible_at(*position) and not visible_at(x, y)
+        assert abs(position[0] - x - shift[0]) <= 2 and abs(position[1] - y - shift[1]) <= 12
+    finally:
+        stop(p)
+    p = start()
+    try:
+        assert visible_at(*position), "position lost after restart"
+    finally:
+        stop(p)
+
+
+def color(_):
+    """自定义颜色窗口（macOS / Linux）能打开，并返回选中的颜色。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mac-linux"))
+    import overlay as o
+    if sys.platform == "darwin":
+        def run(*args):
+            try:
+                p = subprocess.run(args, capture_output=True, text=True, timeout=5)
+            except subprocess.TimeoutExpired:
+                return "4626, 12336, 23644"         # 窗口一直开着，说明命令有效
+            raise AssertionError(p.stderr)
+        got = []
+        o.choose_color("#12305C", run, got.append)
+    else:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import GLib, Gtk
+        got, loop = [], GLib.MainLoop()
+
+        def accept():
+            window, = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.ColorChooserDialog)]
+            assert window.get_visible()
+            window.response(Gtk.ResponseType.OK)
+            loop.quit()
+        o.choose_color("#12305C", None, got.append)
+        GLib.timeout_add(1500, accept)
+        loop.run()
+    assert got == ["#12305C"], got
+
+
+def perf(cmd):
+    """悬浮窗打开时的内存和 CPU 占用（需要 psutil），包括子进程。只打印，不设上限。"""
+    import psutil
+    enable_overlay()
+    p = subprocess.Popen(cmd, start_new_session=os.name == "posix")
+    time.sleep(8)
+
+    def cpu():
+        times = [q.cpu_times() for q in tree]
+        return sum(t.user + t.system + getattr(t, "children_user", 0) + getattr(t, "children_system", 0) for t in times)
+    tree = [psutil.Process(p.pid)] + psutil.Process(p.pid).children(recursive=True)
+    before = cpu()
+    time.sleep(20)
+    used = cpu() - before
+    print("PERF %.1f ms CPU per second, %.1f MB resident" %
+          (used * 1000 / 20, sum(q.memory_info().rss for q in tree) / 2 ** 20))
+    os.killpg(p.pid, signal.SIGKILL) if os.name == "posix" else p.kill()
 
 
 def corner():
@@ -149,5 +290,6 @@ def tray(cmd):
         assert indicator, "AppIndicator is not in use"
 
 
-{"mcp": mcp, "tray": tray, "overlay": overlay}[sys.argv[1]](sys.argv[2:])
+{"mcp": mcp, "tray": tray, "overlay": overlay, "drag": drag,
+     "color": color, "perf": perf}[sys.argv[1]](sys.argv[2:])
 print("OK")

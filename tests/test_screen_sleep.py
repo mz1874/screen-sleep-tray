@@ -156,11 +156,53 @@ class Usage(unittest.TestCase):
     def test_bad_settings_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "o.json")
-            for text in ("", "[]", '{"opacity": "x", "cpu": 3, "foo": 1}'):
+            for text in ("", "[]", '{"opacity": "x", "cpu": 3, "foo": 1}', '{"background": "red"}',
+                         '{"position": [1]}', '{"position": [1, "2"]}', '{"position": null}'):
                 path.write_text(text)
                 self.assertEqual(overlay.Overlay(path, None).settings, dict(overlay.DEFAULTS), text)
             path.write_text('{"opacity": 0}')
             self.assertEqual(overlay.Overlay(path, None).settings["opacity"], 20)
+
+    def test_fit(self):
+        screens = [(0, 25, 1000, 700), (1000, 0, 800, 600)]
+        for position, expected in (((10, 50), [10, 50]), ((-5, 0), [0, 25]), ((1700, 590), [1634, 524]),
+                                   ((5000, 5000), [1634, 524]), ((1200, 100), [1200, 100])):
+            self.assertEqual(overlay.fit(position, (166, 76), screens), expected)
+
+    def test_loop(self):
+        """数值没变时不重画；改设置后立刻重画，但不重新采样。"""
+        reads, shows = [], []
+        with tempfile.TemporaryDirectory() as tmp:
+            o = overlay.Overlay(Path(tmp, "o.json"), None)
+            o.window = types.SimpleNamespace(scale=1, hide=lambda: None, show=lambda *a: shows.append(a))
+            o.settings["visible"] = True
+            steps = [lambda: False, lambda: o.change(background="#000000") or True, lambda: False]
+
+            class Stop(Exception):
+                pass
+
+            def wait(_):
+                if not steps:
+                    raise Stop
+                return steps.pop(0)()
+            o.changed = types.SimpleNamespace(wait=wait, set=lambda: None, clear=lambda: None)
+            usage = types.SimpleNamespace(read=lambda items: reads.append(items) or {i: 10.2 for i in items},
+                                          gpu=lambda: reads.append("gpu"))
+            with mock.patch.object(overlay, "draw", lambda *a: a), self.assertRaises(Stop):
+                o._loop(usage)
+        self.assertEqual(reads, [["cpu", "ram"], "gpu", ["cpu", "ram"], [], ["cpu", "ram"]])
+        self.assertEqual([s[0][3] for s in shows], ["#181A20", "#000000"])
+        self.assertEqual(shows[0][0][0], {"cpu": 10, "ram": 10, "gpu": None})
+
+    def test_choose_color_mac(self):
+        got = []
+        with mock.patch("platform.system", return_value="Darwin"):
+            overlay.choose_color("#181A20", lambda *cmd: got.append(cmd[-1]) or "4626, 12336, 23644\n", got.append)
+            self.assertEqual(got, ["choose color default color {6168, 6682, 8224}", "#12305C"])
+
+            def cancel(*cmd):
+                raise RuntimeError("execution error: User canceled. (-128)")
+            overlay.choose_color("#181A20", cancel, self.fail)
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow is not installed")
     def test_draw(self):
@@ -168,6 +210,9 @@ class Usage(unittest.TestCase):
         self.assertEqual(img.size, (332, 112))
         self.assertEqual((img.getpixel((0, 0))[3], img.getpixel((166, 6))[3]), (0, 128))
         self.assertEqual(img.getpixel((100, 36))[:3], (74, 201, 126))
+        light = overlay.draw({"gpu": None}, 100, 1, "#FFFFFF")
+        self.assertEqual(light.getpixel((80, 4)), (255, 255, 255, 255))
+        self.assertLess(light.getpixel((80, 18))[0], 230)      # 浅色背景上的进度条底色要更深
 
 
 class Other(unittest.TestCase):
@@ -255,8 +300,22 @@ class Other(unittest.TestCase):
                              ["接电源 · 息屏：5 分钟", "接电源 · 睡眠：1 小时", "用电池 · 息屏：1 分钟", "用电池 · 睡眠：从不"])
             self.assertEqual([i.text for i in tray.icon.menu[0].action if i.checked(i)], ["5 分钟"])
             panel = tray.icon.menu[6].action
-            self.assertEqual([i.text for i in panel], ["在屏幕右上角显示", "CPU", "内存", "显卡", "不透明度：80%"])
-            panel[3].action(tray.icon, None)
+            self.assertEqual([i.text for i in panel], ["显示悬浮窗", "CPU", "内存", "显卡", "不透明度：80%", "背景颜色", "允许拖动位置", "恢复默认位置"])
+            with mock.patch.object(tray.overlay, "start"):
+                panel[3].action(tray.icon, None)               # 没显示时点某一项 = 打开悬浮窗
+                self.assertTrue(panel[0].checked(None) and panel[3].checked(None))
+                panel[3].action(tray.icon, None)
+                panel[0].action(tray.icon, None)
+            colors = {i.text: i for i in panel[5].action}
+            colors["深蓝"].action(tray.icon, None)
+            self.assertEqual([k for k, i in colors.items() if i.checked(None)], ["深蓝"])
+            tray.change_overlay(position=[5, 6], background="#010203")
+            self.assertEqual([k for k, i in colors.items() if i.checked(None)], ["自定义…"])
+            self.assertEqual(overlay.Overlay(tray.overlay.path, None).settings["position"], [5, 6])
+            panel[7].action(tray.icon, None)
+            self.assertEqual(tray.overlay.settings["position"], [])
+            panel[6].action(tray.icon, None)
+            self.assertTrue(panel[6].checked(None))
             {i.text: i for i in panel[4].action}["30%"].action(tray.icon, None)
             self.assertEqual(panel[4].text, "不透明度：30%")
             self.assertFalse(panel[3].checked(None))

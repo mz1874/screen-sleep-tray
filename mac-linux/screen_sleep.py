@@ -23,7 +23,7 @@ from pathlib import Path
 
 import overlay
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 FROZEN = getattr(sys, "frozen", False)      # 是否为打包后的程序
 AC, BATTERY = "ac", "battery"
 SCREEN, SLEEP = "screen_off_minutes", "sleep_minutes"
@@ -504,6 +504,15 @@ def make_image():
     return img
 
 
+def on_main_thread(action):
+    """AppKit 只能在主线程操作；其他平台直接执行。"""
+    if platform.system() == "Darwin" and threading.current_thread() is not threading.main_thread():
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(action)
+    else:
+        action()
+
+
 class Tray:
     def __init__(self, backend):
         if platform.system() == "Linux":
@@ -552,25 +561,47 @@ class Tray:
         Menu, Item, settings = self.ps.Menu, self.ps.MenuItem, self.overlay.settings
 
         def toggle(key, text):
-            return Item(text, lambda icon, item: self.change_overlay(key, not settings[key]),
+            return Item(text, lambda icon, item: self.change_overlay(**{key: not settings[key]}),
                         checked=lambda item: settings[key])
 
+        def metric(key):
+            # 悬浮窗没打开时点某一项，表示想看这一项：打开悬浮窗，而不是悄悄把它关掉
+            return Item(t(key), lambda icon, item: self.change_overlay(
+                **{key: not (settings["visible"] and settings[key]), "visible": True}),
+                        checked=lambda item: settings[key])
+
+        def background(name, color):
+            return Item(t(name), lambda icon, item: self.change_overlay(background=color),
+                        checked=lambda item: settings["background"] == color, radio=True)
+
+        def custom(icon, item):
+            def choose():
+                overlay.choose_color(settings["background"], run,
+                                     lambda color: self.change_overlay(background=color))
+            threading.Thread(target=self.guard, args=(choose,), daemon=True).start()
+
         def opacity(percent):
-            return Item("%d%%" % percent, lambda icon, item: self.change_overlay("opacity", percent),
+            return Item("%d%%" % percent, lambda icon, item: self.change_overlay(opacity=percent),
                         checked=lambda item: settings["opacity"] == percent, radio=True)
         return Menu(toggle("visible", t("overlay_show")), Menu.SEPARATOR,
-                    *[toggle(key, t(key)) for key in overlay.ITEMS], Menu.SEPARATOR,
+                    *map(metric, overlay.ITEMS), Menu.SEPARATOR,
                     Item(lambda item: t("menu_item_shared", t("opacity"), "%d%%" % settings["opacity"]),
-                         Menu(*map(opacity, overlay.OPACITIES))))
+                         Menu(*map(opacity, overlay.OPACITIES))),
+                    Item(t("background"), Menu(
+                        *[background(*b) for b in overlay.BACKGROUNDS.items()],
+                        Item(t("bg_custom"), custom, radio=True,
+                             checked=lambda item: settings["background"] not in overlay.BACKGROUNDS.values()))),
+                    Menu.SEPARATOR, toggle("movable", t("move")),
+                    Item(t("reset_pos"), lambda icon, item: self.change_overlay(position=[])))
 
-    def change_overlay(self, key, value):
+    def change_overlay(self, **values):
         def action():
             try:
-                self.overlay.change(key, value)
+                self.overlay.change(**values)
             except RuntimeError:
                 raise PowerError(t("err_overlay"))
         self.guard(action)
-        self.icon.update_menu()
+        on_main_thread(self.icon.update_menu)
 
     def language_item(self, code):
         def choose(icon, item):
@@ -617,11 +648,7 @@ class Tray:
         def update():
             self.icon.title = self.title()
             self.icon.update_menu()
-        if platform.system() == "Darwin":      # AppKit 只能在主线程操作
-            from PyObjCTools import AppHelper
-            AppHelper.callAfter(update)
-        else:
-            update()
+        on_main_thread(update)
 
     def watch(self, icon):
         icon.visible = True
