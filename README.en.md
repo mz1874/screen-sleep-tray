@@ -6,61 +6,36 @@ A small tray tool for changing how long your computer idles before the **screen 
 
 The interface is available in English, Simplified Chinese, Traditional Chinese and Japanese. It follows the system language, and you can switch in the right-click menu.
 
-## Supported systems
+## Download
 
-| System | Program | Notes |
+Get the file for your system from [Releases](https://github.com/mz1874/screen-sleep-tray/releases). You don't need Python or any other runtime:
+
+| System | File | How to use |
 | --- | --- | --- |
-| Windows 10 / 11 (x64, x86, ARM64) | `ScreenSleepTray.exe` | Nothing to install |
-| Windows 8 / 8.1 | same | Should run as is; not tested |
-| Windows 7 SP1 | same | Needs .NET Framework 4.x installed first; not tested |
-| macOS | `mac-linux/screen_sleep.py` | Needs Python 3.8+; macOS asks for an administrator password on each change |
-| Linux (GNOME) | `mac-linux/screen_sleep.py` | Needs Python 3.8+; KDE and other desktops are not supported yet |
+| Windows 10 / 11 | `ScreenSleepTray.exe` | Double-click to run |
+| macOS (Apple silicon) | `Screen-Sleep-Tray-arm64.dmg` | Open it and drag the app to Applications |
+| macOS (Intel) | `Screen-Sleep-Tray-x86_64.dmg` | Open it and drag the app to Applications |
+| Ubuntu 22.04+ / Debian 12+ (GNOME) | `screen-sleep-tray_amd64.deb` or `_arm64.deb` | Double-click, or `sudo apt install ./FILE.deb` |
+| Other Linux (GNOME) | `screen-sleep-tray-linux-amd64` or `-arm64` | No install: mark it as executable and run it |
 
-- Settings locked by Group Policy can't be changed; the tool tells you so.
-- GNOME has a single screen-off timeout for plugged in and battery, so changing one changes both.
+- **First launch**: the program is not signed with a paid certificate. macOS blocks the first launch; go to System Settings → Privacy & Security and click "Open Anyway". Windows may show SmartScreen; choose "More info → Run anyway".
+- **macOS** asks for an administrator password on every change. This is a system restriction.
+- **Linux** support is limited to GNOME. Ubuntu shows tray icons out of the box; other distributions may need the AppIndicator extension. GNOME has a single screen-off timeout for plugged in and battery, so changing one changes both.
+- **Windows 8 / 8.1** should run as is, and **Windows 7 SP1** needs .NET Framework 4.x first; neither is tested. Settings locked by Group Policy can't be changed, and the tool tells you so.
 
-## Windows
+## Usage
 
-Build with the compiler that ships with Windows, then double-click `ScreenSleepTray.exe`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-```
-
-- Hover: see the current timeouts
-- Left-click: open the settings window and enter any number of minutes (0 = never)
-- Right-click: presets, start at login, copy MCP config, language, exit
+- Right-click the icon (click on macOS): presets, start at login, MCP config, language, exit
+- On Windows you can also hover to see the current settings, or left-click to enter any number of minutes (0 = never)
 
 Windows 11 may hide new icons behind "^" on the taskbar; drag the icon out to keep it visible.
 
-## macOS
-
-```bash
-cd mac-linux
-python3 -m venv .venv
-.venv/bin/pip install pystray pillow
-.venv/bin/python screen_sleep.py
-```
-
-## Linux (GNOME)
-
-Ubuntu 23.04+ / Debian 12+:
-
-```bash
-sudo apt install python3-pystray python3-pil
-/usr/bin/python3 mac-linux/screen_sleep.py
-```
-
-Ubuntu shows tray icons out of the box; GNOME on other distributions may need the AppIndicator extension.
-
-On macOS and Linux the tray menu offers presets only; use MCP for other values.
-
 ## MCP
 
-The server uses the stdio transport and is started by your client, so the tray does not need to be running. MCP mode does not need pystray or Pillow.
+The server uses the stdio transport and is started by your client, so the tray does not need to be running.
 
-- Windows: right-click the tray icon → "Copy MCP config"
-- macOS / Linux: run `python3 mac-linux/screen_sleep.py --mcp-config`
+- Windows / macOS: choose "Copy MCP config" in the tray menu
+- Linux: choose "Show MCP config" in the tray menu
 
 Paste the result into your MCP client's config, for example:
 
@@ -85,7 +60,10 @@ If you move the program, update the path in your client and turn "Start at login
 ## Development
 
 - Translations live in [mac-linux/strings.json](mac-linux/strings.json), shared by both versions. To add a language, add a block with the same keys.
+- Windows: run `powershell -ExecutionPolicy Bypass -File .\build.ps1`, which uses the compiler that ships with Windows.
+- macOS / Linux: run `bash mac-linux/build.sh` to build the installers; prerequisites are listed at the top of the script.
 - Unit tests: `python3 -m unittest discover tests`
+- Pushing a `v*` tag makes GitHub Actions test and publish all installers.
 
 ## License
 

@@ -70,7 +70,7 @@ namespace ScreenSleepTray
                     return new Obj {
                         { "protocolVersion", Array.IndexOf(Versions, wanted) >= 0 ? wanted : Versions[0] },
                         { "capabilities", new Obj { { "tools", new Obj() } } },
-                        { "serverInfo", new Obj { { "name", "screen-sleep-tray" }, { "version", "1.2.0" } } }
+                        { "serverInfo", new Obj { { "name", "screen-sleep-tray" }, { "version", "1.3.0" } } }
                     };
                 case "ping":
                     return new Obj();

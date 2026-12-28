@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """息屏睡眠助手（macOS / Linux GNOME 版）。Windows 请使用 ScreenSleepTray.exe。
 
+发布时由 build.sh 打包成 dmg / deb / 单文件程序，用户不需要 Python。从源码运行：
+
     python3 screen_sleep.py               托盘常驻（需要 pystray 和 Pillow）
     python3 screen_sleep.py --mcp         MCP 服务（stdio，只用标准库）
     python3 screen_sleep.py --mcp-config  打印 MCP 客户端配置
@@ -19,7 +21,8 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
+FROZEN = getattr(sys, "frozen", False)      # 是否为打包后的程序
 AC, BATTERY = "ac", "battery"
 SCREEN, SLEEP = "screen_off_minutes", "sleep_minutes"
 
@@ -36,9 +39,37 @@ class PowerError(Exception):
     """可以直接展示给用户的错误。"""
 
 
+def launch_command():
+    """重新启动本程序所用的命令。"""
+    return [sys.executable] if FROZEN else [sys.executable, os.path.abspath(__file__)]
+
+
+def child_env():
+    """子进程的环境变量。
+
+    PyInstaller 会把 LD_LIBRARY_PATH、GIO_MODULE_DIR 等指向程序包内部；不还原的话，
+    系统的 gsettings 会加载错误的库，或者找不到 dconf 而让写入悄悄丢失。
+    """
+    env = dict(os.environ)
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        for key, value in list(env.items()):
+            if key.endswith("_ORIG"):
+                continue
+            if key + "_ORIG" in env:
+                env[key] = env[key + "_ORIG"]
+            elif bundle in value:
+                kept = [p for p in value.split(os.pathsep) if bundle not in p]
+                if kept:
+                    env[key] = os.pathsep.join(kept)
+                else:
+                    del env[key]
+    return env
+
+
 def run(*cmd):
     """运行系统命令并返回标准输出；失败时抛出 PowerError。"""
-    env = dict(os.environ, LC_ALL="C")
+    env = dict(child_env(), LC_ALL="C")
     try:
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", env=env)
@@ -297,7 +328,7 @@ def serve_mcp():
 
 def mcp_config():
     return json.dumps({"mcpServers": {"screen-sleep": {
-        "command": sys.executable, "args": [os.path.abspath(__file__), "--mcp"]}}},
+        "command": launch_command()[0], "args": launch_command()[1:] + ["--mcp"]}}},
         ensure_ascii=False, indent=2)
 
 
@@ -362,7 +393,7 @@ def autostart_file():
 
 
 def autostart_content():
-    command = [sys.executable, os.path.abspath(__file__)]
+    command = launch_command()
     if platform.system() == "Darwin":
         return plistlib.dumps({"Label": "local.screen-sleep-tray", "ProgramArguments": command,
                                "RunAtLoad": True, "LimitLoadToSessionType": "Aqua"})
@@ -396,6 +427,48 @@ def format_minutes(m):
     if m % 60 == 0:
         return t("hour" if m == 60 else "hours", "%d" % (m // 60))
     return t("minutes", "%g" % m)
+
+
+def show_error(message):
+    """双击启动时看不到终端，所以同时弹出对话框。"""
+    print("screen-sleep-tray: " + message, file=sys.stderr, flush=True)
+    title = t("app_name")
+    if platform.system() == "Darwin":
+        commands = [["/usr/bin/osascript", "-e", "on run argv", "-e",
+                     "display alert (item 1 of argv) message (item 2 of argv)", "-e", "end run", title, message]]
+    else:
+        commands = [["zenity", "--error", "--no-markup", "--title", title, "--text", message],
+                    ["kdialog", "--title", title, "--error", message],
+                    ["notify-send", title, message]]
+    for cmd in commands:
+        if shutil.which(cmd[0]):
+            subprocess.run(cmd, env=child_env(), stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+
+
+def single_instance():
+    """返回需要一直持有的锁文件；已有实例在运行时返回 None。"""
+    import fcntl
+    config_dir().mkdir(parents=True, exist_ok=True)
+    lock = open(config_dir() / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
+def share_mcp_config():
+    """macOS 直接复制到剪贴板；Linux 各桌面的剪贴板工具不统一，改为用文本编辑器打开。"""
+    if platform.system() == "Darwin":
+        subprocess.run(["/usr/bin/pbcopy"], input=mcp_config().encode("utf-8"), check=True,
+                       env=dict(child_env(), LC_CTYPE="UTF-8"))
+    else:
+        path = config_dir() / "mcp-config.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(mcp_config(), encoding="utf-8")
+        run("xdg-open", str(path))
 
 
 def make_image():
@@ -445,6 +518,9 @@ class Tray:
         return Menu(*items, Menu.SEPARATOR,
                     Item(t("autostart"), lambda icon, item: self.guard(toggle_autostart),
                          checked=lambda item: autostart_file().exists()),
+                    Item(t("copy_mcp" if platform.system() == "Darwin" else "show_mcp"),
+                         lambda icon, item: threading.Thread(
+                             target=self.guard, args=(share_mcp_config,), daemon=True).start()),
                     Item(t("language"), Menu(self.language_item(None), *map(self.language_item, STRINGS))),
                     Item(t("exit"), lambda icon, item: icon.stop()))
 
@@ -527,12 +603,16 @@ def main(argv):
         return 0 if argv[0] in ("-h", "--help") else 2
     language = language_choice() or system_language()
     try:
+        lock = single_instance()
+        if lock is None:
+            show_error(t("already_running"))
+            return 1
         Tray(detect_backend()).run()
     except ImportError as e:
-        print(t("err_import", e), file=sys.stderr)
+        show_error(t("err_import", e))
         return 1
-    except PowerError as e:
-        print(e, file=sys.stderr)
+    except Exception as e:
+        show_error(t("failed", e))
         return 1
     return 0
 

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Screen Sleep Tray")]
 [assembly: AssemblyProduct("Screen Sleep Tray")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace ScreenSleepTray
 {

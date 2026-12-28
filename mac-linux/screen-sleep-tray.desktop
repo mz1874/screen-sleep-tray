@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Screen & Sleep Timer
+Name[zh_CN]=息屏睡眠助手
+Name[zh_TW]=螢幕睡眠助手
+Name[ja]=画面・スリープ設定
+Comment=Change screen-off and sleep timeouts
+Comment[zh_CN]=调整息屏时间和睡眠时间
+Comment[zh_TW]=調整關閉螢幕與睡眠的時間
+Comment[ja]=画面オフとスリープまでの時間を変更
+Exec=screen-sleep-tray
+Icon=screen-sleep-tray
+Categories=Utility;Settings;

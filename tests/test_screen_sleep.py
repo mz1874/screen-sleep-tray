@@ -156,6 +156,15 @@ class Other(unittest.TestCase):
             for key in en:
                 self.assertEqual(sorted(re.findall(r"{\d}", table[key])), sorted(re.findall(r"{\d}", en[key])), (code, key))
 
+    def test_bundled_environment_is_not_leaked(self):
+        env = {"LD_LIBRARY_PATH": "/tmp/_MEI1", "LD_LIBRARY_PATH_ORIG": "/opt/lib", "GIO_MODULE_DIR": "/tmp/_MEI1/gio",
+               "XDG_DATA_DIRS": os.pathsep.join(["/tmp/_MEI1/share", "/usr/share"]), "HOME": "/home/x"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, "_MEIPASS", "/tmp/_MEI1", create=True):
+            child = s.child_env()
+        self.assertEqual(child["LD_LIBRARY_PATH"], "/opt/lib")
+        self.assertNotIn("GIO_MODULE_DIR", child)
+        self.assertEqual(child["XDG_DATA_DIRS"], "/usr/share")
+
     def test_match_language(self):
         for name, code in (("zh-Hans-CN", "zh-CN"), ("zh_CN.UTF-8", "zh-CN"), ("zh-Hant-HK", "zh-TW"), ("zh_TW", "zh-TW"),
                            ("ja_JP.UTF-8", "ja"), ("en-GB", "en"), ("fr_FR", None), ("C", None), ("", None)):
@@ -201,12 +210,12 @@ class Other(unittest.TestCase):
             self.assertEqual([i.text for i in tray.icon.menu][:4],
                              ["接电源 · 息屏：5 分钟", "接电源 · 睡眠：1 小时", "用电池 · 息屏：1 分钟", "用电池 · 睡眠：从不"])
             self.assertEqual([i.text for i in tray.icon.menu[0].action if i.checked(i)], ["5 分钟"])
-            langs = {i.text: i for i in tray.icon.menu[5].action}
+            langs = {i.text: i for i in tray.icon.menu[6].action}
             langs["English"].action(tray.icon, None)
             self.assertEqual(s.language_choice(), "en")
             self.assertEqual(tray.icon.title, "Screen off 5 min / Sleep 1 hour (Plugged in)")
             self.assertEqual(tray.icon.menu[0].text, "Plugged in · Screen off: 5 min")
-            {i.text: i for i in tray.icon.menu[5].action}["System default"].action(tray.icon, None)
+            {i.text: i for i in tray.icon.menu[6].action}["System default"].action(tray.icon, None)
             self.assertIsNone(s.language_choice())
             self.assertEqual(s.language, "zh-CN")
 

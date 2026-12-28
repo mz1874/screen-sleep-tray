@@ -4,6 +4,8 @@
     python tests/smoke.py tray <启动命令...>   启动托盘，确认 10 秒后仍在运行且没有报错
 """
 import json
+import os
+import signal
 import subprocess
 import sys
 
@@ -27,16 +29,30 @@ def mcp(cmd):
     assert call(cmd, "get_power_timeouts")["ac"] == before
 
 
+def uses_appindicator(group):
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.getpgid(int(pid)) == group and "appindicator" in open("/proc/%s/maps" % pid).read():
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def tray(cmd):
-    p = subprocess.Popen(cmd, stderr=subprocess.PIPE)
+    posix = os.name == "posix"
+    p = subprocess.Popen(cmd, stderr=subprocess.PIPE, start_new_session=posix)
     try:
         _, err = p.communicate(timeout=10)
         sys.exit("tray exited early (%s): %s" % (p.returncode, err.decode(errors="replace")))
     except subprocess.TimeoutExpired:
-        p.kill()
+        # GNOME 只显示 AppIndicator 图标，确认程序没有退回到别的方式
+        indicator = not sys.platform.startswith("linux") or uses_appindicator(p.pid)
+        os.killpg(p.pid, signal.SIGKILL) if posix else p.kill()
         err = p.communicate()[1].decode(errors="replace")
         print(err)
-        assert "Traceback" not in err
+        assert "Traceback" not in err and "screen-sleep-tray:" not in err
+        assert indicator, "AppIndicator is not in use"
 
 
 {"mcp": mcp, "tray": tray}[sys.argv[1]](sys.argv[2:])
