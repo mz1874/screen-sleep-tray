@@ -71,7 +71,7 @@ def enable_overlay(movable=False):
 
 def saved_position():
     if os.name != "nt":
-        return json.loads(settings_file().read_text(encoding="utf-8"))["position"]
+        return json.loads(settings_file().read_text(encoding="utf-8")).get("position")
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\ScreenSleepTray") as key:
         try:
@@ -127,7 +127,7 @@ def drag(cmd):
     def visible_at(x, y):
         """悬浮窗左侧空白处应是背景色。"""
         img = ImageGrab.grab(include_layered_windows=True).convert("RGB")
-        dots = [img.getpixel((x + 4, y + dy)) for dy in range(12, 66, 6)]
+        dots = [img.getpixel((x + 4, y + dy)) for dy in range(4, 73, 4)]
         return all(abs(a - b) <= 6 for dot in dots for a, b in zip(dot, (24, 26, 32)))
 
     img = ImageGrab.grab()
@@ -139,12 +139,12 @@ def drag(cmd):
     try:
         y = next(y for y in range(0, 120) if visible_at(x, y))
         print("start", (x, y))
-        mouse_drag((x + 60, y + 4), (x + 60 + shift[0], y + 4 + shift[1]))
+        mouse_drag((x + 60, y + 10), (x + 60 + shift[0], y + 10 + shift[1]))
         time.sleep(3)
         position = saved_position()
         print("saved", position)
         assert position and visible_at(*position) and not visible_at(x, y)
-        assert abs(position[0] - x - shift[0]) <= 2 and abs(position[1] - y - shift[1]) <= 12
+        assert abs(position[0] - x - shift[0]) <= 2 and abs(position[1] - y - shift[1]) <= 4
     finally:
         stop(p)
     p = start()
@@ -195,6 +195,7 @@ def perf(cmd):
         times = [q.cpu_times() for q in tree]
         return sum(t.user + t.system + getattr(t, "children_user", 0) + getattr(t, "children_system", 0) for t in times)
     tree = [psutil.Process(p.pid)] + psutil.Process(p.pid).children(recursive=True)
+    assert p.poll() is None, "exited with %s" % p.returncode
     before = cpu()
     time.sleep(20)
     used = cpu() - before
