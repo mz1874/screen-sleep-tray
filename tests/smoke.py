@@ -51,7 +51,9 @@ def tray(cmd):
         os.killpg(p.pid, signal.SIGKILL) if posix else p.kill()
         err = p.communicate()[1].decode(errors="replace")
         print(err)
-        assert "Traceback" not in err and "screen-sleep-tray:" not in err
+        # 程序自己的错误以 "screen-sleep-tray: " 开头；GTK 日志是 "(screen-sleep-tray:PID)"
+        assert "Traceback" not in err
+        assert not any(line.startswith("screen-sleep-tray: ") for line in err.splitlines())
         assert indicator, "AppIndicator is not in use"
 
 
